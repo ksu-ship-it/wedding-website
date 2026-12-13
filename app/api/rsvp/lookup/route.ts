@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     data = parseGuestLookupRequest(payload);
   } catch {
     return NextResponse.json(
-      { message: "Please enter both a first and last name to continue." },
+      { message: "Please enter your first and last name to continue." },
       { status: 400 },
     );
   }

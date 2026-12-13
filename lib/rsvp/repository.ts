@@ -492,6 +492,123 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
         AND status = 'draft'
         AND COALESCE(jsonb_array_length(validation_summary->'issues'), 0) = 0
     ),
+    previous_published AS (
+      SELECT id
+      FROM guest_list_versions
+      WHERE status = 'published'
+      ORDER BY published_at DESC NULLS LAST, created_at DESC
+      LIMIT 1
+    ),
+    source_submissions AS (
+      SELECT
+        submission.*,
+        old_household.external_id
+      FROM candidate
+      CROSS JOIN previous_published
+      INNER JOIN rsvp_submissions AS submission
+        ON submission.version_id = previous_published.id
+      INNER JOIN households AS old_household
+        ON old_household.id = submission.household_id
+        AND old_household.version_id = submission.version_id
+      INNER JOIN households AS new_household
+        ON new_household.external_id = old_household.external_id
+        AND new_household.version_id = candidate.id
+    ),
+    copied_submissions AS (
+      INSERT INTO rsvp_submissions (
+        household_id,
+        version_id,
+        responded_by_invitee_id,
+        contact_email,
+        submitted_at,
+        updated_at
+      )
+      SELECT
+        new_household.id,
+        candidate.id,
+        COALESCE(
+          (
+            SELECT new_responder.id
+            FROM invitees AS old_responder
+            INNER JOIN invitees AS new_responder
+              ON new_responder.household_id = new_household.id
+              AND substring(new_responder.id FROM position(':' IN new_responder.id) + 1)
+                = substring(old_responder.id FROM position(':' IN old_responder.id) + 1)
+            WHERE old_responder.id = source.responded_by_invitee_id
+            LIMIT 1
+          ),
+          (
+            SELECT invitee.id
+            FROM invitees AS invitee
+            WHERE invitee.household_id = new_household.id
+            ORDER BY invitee.id
+            LIMIT 1
+          )
+        ),
+        source.contact_email,
+        source.submitted_at,
+        source.updated_at
+      FROM source_submissions AS source
+      INNER JOIN candidate ON TRUE
+      INNER JOIN households AS new_household
+        ON new_household.version_id = candidate.id
+        AND new_household.external_id = source.external_id
+      ON CONFLICT (household_id, version_id) DO NOTHING
+      RETURNING id, household_id, version_id
+    ),
+    copied_attendance AS (
+      INSERT INTO attendance_responses (submission_id, invitee_id, status)
+      SELECT
+        copied.id,
+        new_invitee.id,
+        attendance.status
+      FROM copied_submissions AS copied
+      INNER JOIN households AS new_household
+        ON new_household.id = copied.household_id
+        AND new_household.version_id = copied.version_id
+      INNER JOIN source_submissions AS source
+        ON source.external_id = new_household.external_id
+      INNER JOIN attendance_responses AS attendance
+        ON attendance.submission_id = source.id
+      INNER JOIN invitees AS old_invitee
+        ON old_invitee.id = attendance.invitee_id
+      INNER JOIN invitees AS new_invitee
+        ON new_invitee.household_id = copied.household_id
+        AND new_invitee.version_id = copied.version_id
+        AND substring(new_invitee.id FROM position(':' IN new_invitee.id) + 1)
+          = substring(old_invitee.id FROM position(':' IN old_invitee.id) + 1)
+      RETURNING submission_id
+    ),
+    copied_plus_ones AS (
+      INSERT INTO plus_one_responses (
+        submission_id,
+        granted_to_invitee_id,
+        guest_name,
+        status
+      )
+      SELECT
+        copied.id,
+        new_invitee.id,
+        plus_one.guest_name,
+        plus_one.status
+      FROM copied_submissions AS copied
+      INNER JOIN households AS new_household
+        ON new_household.id = copied.household_id
+        AND new_household.version_id = copied.version_id
+      INNER JOIN source_submissions AS source
+        ON source.external_id = new_household.external_id
+      INNER JOIN plus_one_responses AS plus_one
+        ON plus_one.submission_id = source.id
+      INNER JOIN invitees AS old_invitee
+        ON old_invitee.id = plus_one.granted_to_invitee_id
+      INNER JOIN invitees AS new_invitee
+        ON new_invitee.household_id = copied.household_id
+        AND new_invitee.version_id = copied.version_id
+        AND new_invitee.plus_one_allowed
+        AND substring(new_invitee.id FROM position(':' IN new_invitee.id) + 1)
+          = substring(old_invitee.id FROM position(':' IN old_invitee.id) + 1)
+      RETURNING submission_id
+    ),
     updated_versions AS (
       UPDATE guest_list_versions AS version
       SET status = CASE
@@ -503,7 +620,10 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
             ELSE version.published_at
           END
       FROM candidate
-      WHERE version.status = 'published' OR version.id = candidate.id
+      WHERE (version.status = 'published' OR version.id = candidate.id)
+        AND (SELECT COUNT(*) FROM copied_submissions) >= 0
+        AND (SELECT COUNT(*) FROM copied_attendance) >= 0
+        AND (SELECT COUNT(*) FROM copied_plus_ones) >= 0
       RETURNING version.id, version.status
     )
     SELECT id

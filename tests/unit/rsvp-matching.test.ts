@@ -49,14 +49,11 @@ describe("rsvp matching", () => {
     });
   });
 
-  it("matches a guest whose roster entry has no last name", () => {
+  it("rejects a lookup without a last name", () => {
     const roster: GuestRosterEntry[] = [
       { id: "steve", householdId: "h1", firstName: "Steve", lastName: "", plusOneAllowed: false },
     ];
 
-    expect(findGuestMatch(roster, "Steve", "")).toMatchObject({
-      status: "matched",
-      householdId: "h1",
-    });
+    expect(findGuestMatch(roster, "Steve", "")).toEqual({ status: "not-found" });
   });
 });

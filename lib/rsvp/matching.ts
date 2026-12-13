@@ -23,6 +23,9 @@ export function findGuestMatch(
 ): GuestMatchResult {
   const normalizedFirst = normalizeGuestLookupName(firstName);
   const normalizedLast = normalizeGuestLookupName(lastName);
+  if (!normalizedFirst || !normalizedLast) {
+    return { status: "not-found" };
+  }
 
   const exactMatches = roster.filter((member) => {
     return (

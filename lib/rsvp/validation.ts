@@ -116,14 +116,15 @@ export function parseGuestLookupRequest(input: unknown): GuestLookupRequest {
   }
 
   const firstName = String(record.firstName).trim();
-  const lastNameValue = record.lastName ?? "";
+  const lastNameValue = record.lastName;
   if (typeof lastNameValue !== "string") {
     throw new Error("Last name must be a text value.");
   }
-  const lastName = lastNameValue.trim();
-  if (lastName.length > MAX_NAME_LENGTH) {
-    throw new Error(`Last name must be ${MAX_NAME_LENGTH} characters or fewer.`);
+  const lastNameError = isValidName(lastNameValue, "Last name");
+  if (lastNameError) {
+    throw new Error(lastNameError);
   }
+  const lastName = lastNameValue.trim();
 
   return {
     firstName,

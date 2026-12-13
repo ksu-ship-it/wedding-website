@@ -125,6 +125,7 @@ export function parseGuestListCsv(csv: string): GuestListImportPreview {
     if (!householdId) addIssue({ rowNumber, field: "household_id", message: "Household is required." });
     if (!firstName) addIssue({ rowNumber, field: "first_name", message: "First name is required." });
     if (firstName.length > 80) addIssue({ rowNumber, field: "first_name", message: "First name must be 80 characters or fewer." });
+    if (!lastName) addIssue({ rowNumber, field: "last_name", message: "Last name is required." });
     if (lastName.length > 80) addIssue({ rowNumber, field: "last_name", message: "Last name must be 80 characters or fewer." });
 
     if (booleanValue !== "true" && booleanValue !== "false") {

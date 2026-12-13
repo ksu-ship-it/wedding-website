@@ -4,7 +4,7 @@
 
 The wedding site uses the Next.js App Router on Vercel. RSVP lookup, household submission, and host administration use dynamic server route handlers backed by Neon-managed PostgreSQL; this is not a static export. The database and application remain hosted services, with no locally operated database server.
 
-**Production URL:** pending the first hosted deployment.
+**Production URL:** https://eveandkevin2027.com/
 
 ## Production verification
 
