@@ -12,6 +12,7 @@ export const ATTENDANCE_STATUSES: AttendanceStatus[] = [
 
 export const MAX_NAME_LENGTH = 80;
 export const MAX_SONG_REQUEST_LENGTH = 250;
+export const MAX_ADDITIONAL_GUESTS = 7;
 
 export function normalizeGuestName(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
@@ -135,7 +136,7 @@ export function parseGuestLookupRequest(input: unknown): GuestLookupRequest {
 export function validateHouseholdSubmissionRequest(
   input: unknown,
   householdInviteeIds: readonly string[],
-  plusOneAllowedInviteeIds: readonly string[] = [],
+  additionalGuestCounts: Readonly<Record<string, number>> = {},
 ): HouseholdSubmissionRequest {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new Error("Household submission request must be an object.");
@@ -172,7 +173,7 @@ export function validateHouseholdSubmissionRequest(
     throw new Error("Plus-one responses must be a list.");
   }
 
-  const seenPlusOneGrants = new Set<string>();
+  const seenPlusOnes = new Set<string>();
   const normalizedPlusOnes = plusOnesValue.map((value) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new Error("Plus-one data must be an object.");
@@ -181,6 +182,9 @@ export function validateHouseholdSubmissionRequest(
     const plusOneRecord = value as Record<string, unknown>;
     assertNoUnexpectedFields(plusOneRecord, [
       "grantedToInviteeId",
+      "guestNumber",
+      "guestFirstName",
+      "guestLastName",
       "guestName",
       "status",
     ]);
@@ -189,27 +193,57 @@ export function validateHouseholdSubmissionRequest(
     if (!householdInviteeIds.includes(grantedToInviteeId)) {
       throw new Error("Plus-one grant must reference a household invitee.");
     }
-    if (!plusOneAllowedInviteeIds.includes(grantedToInviteeId)) {
-      throw new Error("This invitee is not granted a plus-one.");
+    const guestNumber = plusOneRecord.guestNumber ?? 1;
+    if (
+      typeof guestNumber !== "number" ||
+      !Number.isInteger(guestNumber) ||
+      guestNumber < 1 ||
+      guestNumber > (additionalGuestCounts[grantedToInviteeId] ?? 0)
+    ) {
+      throw new Error("This invitee is not granted this additional guest.");
     }
-    if (seenPlusOneGrants.has(grantedToInviteeId)) {
-      throw new Error("Only one plus-one per invitee is allowed.");
+    const guestKey = `${grantedToInviteeId}:${guestNumber}`;
+    if (seenPlusOnes.has(guestKey)) {
+      throw new Error("An additional guest response is duplicated.");
     }
-    seenPlusOneGrants.add(grantedToInviteeId);
+    seenPlusOnes.add(guestKey);
 
-    const guestName = plusOneRecord.guestName;
-    if (guestName !== undefined && guestName !== null && typeof guestName !== "string") {
-      throw new Error("Plus-one name must be text or empty.");
+    const guestFirstNameValue = plusOneRecord.guestFirstName ?? "";
+    const guestLastNameValue = plusOneRecord.guestLastName ?? "";
+    if (typeof guestFirstNameValue !== "string" || typeof guestLastNameValue !== "string") {
+      throw new Error("Additional guest first and last names must be text or empty.");
     }
-    const normalizedGuestName = typeof guestName === "string" ? guestName.trim() || null : null;
-    if (normalizedGuestName && normalizedGuestName.length > MAX_NAME_LENGTH) {
-      throw new Error(`Plus-one name must be ${MAX_NAME_LENGTH} characters or fewer.`);
+    const guestFirstName = guestFirstNameValue.trim();
+    const guestLastName = guestLastNameValue.trim();
+    if (guestFirstName.length > MAX_NAME_LENGTH || guestLastName.length > MAX_NAME_LENGTH) {
+      throw new Error(`Additional guest names must be ${MAX_NAME_LENGTH} characters or fewer.`);
     }
+    const status = validateAttendanceStatus(plusOneRecord.status);
+    if (status === "attending" && (!guestFirstName || !guestLastName)) {
+      throw new Error("First and last name are required for an attending additional guest.");
+    }
+
+    const legacyGuestName = plusOneRecord.guestName;
+    if (legacyGuestName !== undefined && legacyGuestName !== null && typeof legacyGuestName !== "string") {
+      throw new Error("Additional guest name must be text or empty.");
+    }
+    const normalizedLegacyGuestName = typeof legacyGuestName === "string"
+      ? legacyGuestName.trim() || null
+      : null;
+    if (normalizedLegacyGuestName && normalizedLegacyGuestName.length > MAX_NAME_LENGTH) {
+      throw new Error(`Additional guest name must be ${MAX_NAME_LENGTH} characters or fewer.`);
+    }
+    const guestName = guestFirstName && guestLastName
+      ? `${guestFirstName} ${guestLastName}`
+      : normalizedLegacyGuestName;
 
     return {
       grantedToInviteeId,
-      guestName: normalizedGuestName,
-      status: validateAttendanceStatus(plusOneRecord.status),
+      guestNumber,
+      guestFirstName: guestFirstName || null,
+      guestLastName: guestLastName || null,
+      guestName,
+      status,
     };
   });
 

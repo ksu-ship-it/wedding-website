@@ -7,7 +7,7 @@ import { neon } from "@neondatabase/serverless";
 nextEnv.loadEnvConfig(process.cwd());
 
 const connectionString = process.env.DATABASE_URL_UNPOOLED;
-console.log("Applying RSVP migrations..." + connectionString);
+console.log("Applying RSVP migrations...");
 if (!connectionString) {
   throw new Error("DATABASE_URL_UNPOOLED is required to apply RSVP migrations.");
 }

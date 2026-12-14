@@ -5,6 +5,7 @@ export interface GuestRosterEntry {
   firstName: string;
   lastName: string;
   plusOneAllowed: boolean;
+  additionalGuestCount?: number;
 }
 
 export type GuestMatchResult =

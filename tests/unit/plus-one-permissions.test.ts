@@ -6,7 +6,7 @@ import { validateHouseholdSubmissionRequest } from "@/lib/rsvp/validation";
 
 const attendanceResponses = { a1: "attending", a2: "undecided" };
 const allowedInvitees = ["a1", "a2"];
-const grantedInvitees = ["a1"];
+const additionalGuestCounts = { a1: 2, a2: 0 };
 const session: InvitationSessionPayload = {
   inviteeId: "a1",
   householdId: "h1",
@@ -24,6 +24,7 @@ const invitees: Invitee[] = [
     normalizedFirstName: "alicia",
     normalizedLastName: "anderson",
     plusOneAllowed: true,
+    additionalGuestCount: 2,
   },
   {
     id: "a2",
@@ -34,6 +35,7 @@ const invitees: Invitee[] = [
     normalizedFirstName: "brandon",
     normalizedLastName: "anderson",
     plusOneAllowed: false,
+    additionalGuestCount: 0,
   },
 ];
 
@@ -46,50 +48,87 @@ function submission(plusOnes: unknown) {
 }
 
 describe("plus-one permissions", () => {
-  it("accepts one granted guest with a blank name", () => {
+  it("requires first and last names for an attending additional guest", () => {
     expect(
       validateHouseholdSubmissionRequest(
-        submission([{ grantedToInviteeId: "a1", guestName: "", status: "attending" }]),
+        submission([{
+          grantedToInviteeId: "a1",
+          guestNumber: 1,
+          guestFirstName: "Jordan",
+          guestLastName: "Guest",
+          status: "attending",
+        }]),
         allowedInvitees,
-        grantedInvitees,
+        additionalGuestCounts,
       ).plusOnes,
-    ).toEqual([{ grantedToInviteeId: "a1", guestName: null, status: "attending" }]);
+    ).toEqual([{
+      grantedToInviteeId: "a1",
+      guestNumber: 1,
+      guestFirstName: "Jordan",
+      guestLastName: "Guest",
+      guestName: "Jordan Guest",
+      status: "attending",
+    }]);
+
+    expect(() =>
+      validateHouseholdSubmissionRequest(
+        submission([{
+          grantedToInviteeId: "a1",
+          guestNumber: 1,
+          guestFirstName: "Jordan",
+          guestLastName: "",
+          status: "attending",
+        }]),
+        allowedInvitees,
+        additionalGuestCounts,
+      ),
+    ).toThrow(/first and last name are required/i);
   });
 
-  it("rejects a plus-one attached to an invitee without a grant", () => {
+  it("rejects a guest slot attached to an invitee without a grant", () => {
     expect(() =>
       validateHouseholdSubmissionRequest(
         submission([{ grantedToInviteeId: "a2", guestName: null, status: "attending" }]),
         allowedInvitees,
-        grantedInvitees,
+        additionalGuestCounts,
       ),
-    ).toThrow(/not granted a plus-one/i);
+    ).toThrow(/not granted this additional guest/i);
   });
 
-  it("rejects duplicate plus-one entries for the same grant", () => {
+  it("rejects duplicate additional guest numbers", () => {
     expect(() =>
       validateHouseholdSubmissionRequest(
         submission([
-          { grantedToInviteeId: "a1", guestName: null, status: "attending" },
-          { grantedToInviteeId: "a1", guestName: "Second guest", status: "attending" },
+          { grantedToInviteeId: "a1", guestNumber: 1, guestFirstName: "One", guestLastName: "Guest", status: "attending" },
+          { grantedToInviteeId: "a1", guestNumber: 1, guestFirstName: "Two", guestLastName: "Guest", status: "attending" },
         ]),
         allowedInvitees,
-        grantedInvitees,
+        additionalGuestCounts,
       ),
-    ).toThrow(/one plus-one per invitee/i);
+    ).toThrow(/additional guest response is duplicated/i);
   });
 
-  it("rejects a request exceeding the number of granted plus-one slots", () => {
+  it("accepts each granted guest slot and rejects a number above the allowance", () => {
+    expect(
+      validateHouseholdSubmissionRequest(
+        submission([
+          { grantedToInviteeId: "a1", guestNumber: 1, guestFirstName: "", guestLastName: "", status: "undecided" },
+          { grantedToInviteeId: "a1", guestNumber: 2, guestName: null, status: "undecided" },
+        ]),
+        allowedInvitees,
+        additionalGuestCounts,
+      ).plusOnes,
+    ).toHaveLength(2);
+
     expect(() =>
       validateHouseholdSubmissionRequest(
         submission([
-          { grantedToInviteeId: "a1", guestName: null, status: "attending" },
-          { grantedToInviteeId: "a2", guestName: null, status: "attending" },
+          { grantedToInviteeId: "a1", guestNumber: 3, guestName: null, status: "attending" },
         ]),
         allowedInvitees,
-        grantedInvitees,
+        additionalGuestCounts,
       ),
-    ).toThrow(/not granted a plus-one/i);
+    ).toThrow(/not granted this additional guest/i);
   });
 
   it("derives grants from the current household roster before saving", async () => {
@@ -100,7 +139,7 @@ describe("plus-one permissions", () => {
       contactEmail: string | null;
       songRequest: string | null;
       responses: Record<string, "attending" | "declining" | "undecided">;
-      plusOnes: Array<{ grantedToInviteeId: string; guestName: string | null; status: "attending" | "declining" | "undecided" }>;
+      plusOnes: Array<{ grantedToInviteeId: string; guestNumber: number; guestFirstName: string | null; guestLastName: string | null; guestName: string | null; status: "attending" | "declining" | "undecided" }>;
     }) => ({
       id: "submission-1",
       householdId: input.householdId,
@@ -121,7 +160,7 @@ describe("plus-one permissions", () => {
       contactEmail: null,
       songRequest: "Dreams by Fleetwood Mac",
       responses: attendanceResponses,
-      plusOnes: [{ grantedToInviteeId: "a1", guestName: null, status: "attending" }],
+      plusOnes: [{ grantedToInviteeId: "a1", guestNumber: 1, guestFirstName: "Jordan", guestLastName: "Guest", guestName: "Jordan Guest", status: "attending" }],
     };
 
     const result = await submitHouseholdResponse(session, validRequest, repository);
@@ -131,9 +170,9 @@ describe("plus-one permissions", () => {
     await expect(
       submitHouseholdResponse(session, {
         ...validRequest,
-        plusOnes: [{ grantedToInviteeId: "a2", guestName: null, status: "attending" }],
+        plusOnes: [{ grantedToInviteeId: "a2", guestNumber: 1, guestFirstName: "Jordan", guestLastName: "Guest", status: "attending" }],
       }, repository),
-    ).rejects.toThrow(/not granted a plus-one/i);
+    ).rejects.toThrow(/not granted this additional guest/i);
     expect(saveHouseholdSubmission).toHaveBeenCalledTimes(1);
   });
 });

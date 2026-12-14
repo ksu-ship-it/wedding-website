@@ -13,7 +13,13 @@ interface ImportPreview {
   rowCount: number;
   validRows: number;
   invalidRows: number;
-  rows: Array<{ rowNumber: number; inviteeId: string; firstName: string; lastName: string }>;
+  rows: Array<{
+    rowNumber: number;
+    inviteeId: string;
+    firstName: string;
+    lastName: string;
+    additionalGuestCount: number;
+  }>;
   issues: ImportIssue[];
 }
 
@@ -124,6 +130,7 @@ export function GuestListImport() {
                     <th className="py-2 pr-4">Invitee ID</th>
                     <th className="py-2 pr-4">First name</th>
                     <th className="py-2">Last name</th>
+                    <th className="py-2">Additional guests</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -132,6 +139,7 @@ export function GuestListImport() {
                       <td className="py-2 pr-4">{row.inviteeId}</td>
                       <td className="py-2 pr-4">{row.firstName}</td>
                       <td className="py-2">{row.lastName}</td>
+                      <td className="py-2">{row.additionalGuestCount}</td>
                     </tr>
                   ))}
                 </tbody>

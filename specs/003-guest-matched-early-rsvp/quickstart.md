@@ -23,19 +23,19 @@ For local migrations, set both `DATABASE_URL` and `DATABASE_URL_UNPOOLED` from t
 Import a UTF-8 CSV with this header:
 
 ```csv
-invitee_id,household_id,first_name,last_name,plus_one_allowed,household_label
+invitee_id,household_id,first_name,last_name,plus_one_allowed,household_label,additional_guest_count
 avery-001,household-01,Avery,Nguyen,true,Nguyen household
 jordan-001,household-01,Jordan,Nguyen,false,Nguyen household
 sam-001,household-02,Sam,Patel,true,Patel household
 ```
 
-The host preview should show all three valid rows and the grouped households. Verify the first invitee has one plus-one slot and the second has none. Then test a separate draft containing an unknown household ID, a duplicate normalized name, and an invalid boolean; each should be reported with a row number and the draft must not publish.
+The host preview should show all three valid rows and the grouped households. Verify the first invitee has one additional guest slot and the second has none. Older CSVs without `additional_guest_count` continue to map `true` to one guest. Then test a separate draft containing an unknown household ID, a duplicate normalized name, and an invalid boolean; each should be reported with a row number and the draft must not publish.
 
 ## End-to-End Validation
 
 1. In the protected host area, import the valid fixture, review it, and publish it.
 2. Open the public page at `#RSVP`; submit `Avery Nguyen` and confirm only the Nguyen household is displayed.
-3. Set separate attendance states for Avery and Jordan, add an unnamed or named plus-one response for Avery, optionally enter a valid email, and submit once. Verify the confirmation summarizes each response.
+3. Set separate attendance states for Avery and Jordan, add one or more unnamed or named guest responses for Avery, optionally enter a valid email, and submit once. Verify the confirmation summarizes each response.
 4. Reopen the invitation by matching the name and verify the saved responses load. Change a response and submit again; verify there is still one current response per party member.
 5. Match `Jordan Nguyen`; verify no plus-one control exists. Attempt to add a plus-one by tampering with the request and verify the server rejects the submission without saving it.
 6. Submit an unknown name and make repeated attempts; verify the same generic failure, no roster suggestions, and a rate limit after the configured threshold.

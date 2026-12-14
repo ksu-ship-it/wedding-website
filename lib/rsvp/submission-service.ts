@@ -38,9 +38,12 @@ export async function submitHouseholdResponse(
     session.versionId,
   );
   const inviteeIds = invitees.map((invitee) => invitee.id);
-  const plusOneAllowedInviteeIds = invitees
-    .filter((invitee) => invitee.plusOneAllowed)
-    .map((invitee) => invitee.id);
+  const additionalGuestCounts = Object.fromEntries(
+    invitees.map((invitee) => [
+      invitee.id,
+      invitee.additionalGuestCount ?? Number(invitee.plusOneAllowed),
+    ]),
+  );
 
   if (!inviteeIds.includes(session.inviteeId)) {
     throw new SubmissionValidationError("Invitation is not valid for this household.");
@@ -51,7 +54,7 @@ export async function submitHouseholdResponse(
     submission = validateHouseholdSubmissionRequest(
       input,
       inviteeIds,
-      plusOneAllowedInviteeIds,
+      additionalGuestCounts,
     );
   } catch (error) {
     throw new SubmissionValidationError(

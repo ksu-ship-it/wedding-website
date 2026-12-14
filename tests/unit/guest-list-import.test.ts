@@ -20,6 +20,7 @@ const header = "invitee_id,household_id,first_name,last_name,plus_one_allowed,ho
         firstName: "Zoë",
         lastName: "O'Neil",
         plusOneAllowed: true,
+        additionalGuestCount: 1,
         householdLabel: "The O'Neil party",
       },
       {
@@ -28,6 +29,7 @@ const header = "invitee_id,household_id,first_name,last_name,plus_one_allowed,ho
         firstName: "Alex",
         lastName: "O'Neil",
         plusOneAllowed: false,
+        additionalGuestCount: 0,
         householdLabel: "The O'Neil party",
       },
     ]);
@@ -67,6 +69,23 @@ const header = "invitee_id,household_id,first_name,last_name,plus_one_allowed,ho
     expect(preview.issues).toEqual([]);
     expect(preview.rows).toHaveLength(2);
     expect(preview.rows[0].plusOneAllowed).toBe(true);
+  });
+
+  it("parses bounded additional guest counts while preserving legacy boolean imports", () => {
+    const preview = parseGuestListCsv(
+      `${header},additional_guest_count\n` +
+      "guest-1,party-1,Ada,Love,true,Love party,7\n" +
+      "guest-2,party-2,Grace,Park,true,Park party,2\n" +
+      "guest-3,party-3,Sam,Lee,false,Lee party,8",
+    );
+
+    expect(preview.rows.map((row) => row.additionalGuestCount)).toEqual([7, 2]);
+    expect(preview.issues).toContainEqual(
+      expect.objectContaining({ rowNumber: 4, field: "additional_guest_count" }),
+    );
+    expect(parseGuestListCsv(
+      `${header}\nguest-4,party-4,Taylor,Kim,true,Kim party`,
+    ).rows[0].additionalGuestCount).toBe(1);
   });
 
   it("reports empty, malformed, and missing-column files", () => {

@@ -44,7 +44,9 @@ Never use a production guest list for development or preview. If a migration fai
 
 ## CSV Guest List and Host Workflow
 
-The host uploads a UTF-8 CSV through `/admin/rsvp`. The required header is `invitee_id,household_id,first_name,last_name,plus_one_allowed`; both names must be nonempty, and optional `household_label` is also supported. Permission values must be `true` or `false`. The application previews row-level validation results and only publishes a complete valid roster. Publishing carries saved responses forward for matching invitees in the same household; previous roster versions and their submissions remain archived and exportable. Keep the original spreadsheet in the hosts' private storage, not in the repository. Upload the real guest list only after the production database, host authentication, environment variables, and response export have been verified with synthetic records.
+The host uploads a UTF-8 CSV through `/admin/rsvp`. The required header is `invitee_id,household_id,first_name,last_name,plus_one_allowed`; both names must be nonempty, and optional `household_label` and `additional_guest_count` columns are also supported. When provided, `additional_guest_count` must be a whole number from 0 to 7 and agree with `plus_one_allowed`; without it, `true` grants one guest. The application previews row-level validation results and only publishes a complete valid roster. Publishing carries saved responses forward for matching invitees in the same household; previous roster versions and their submissions remain archived and exportable. Keep the original spreadsheet in the hosts' private storage, not in the repository. Upload the real guest list only after the production database, host authentication, environment variables, and response export have been verified with synthetic records.
+
+Guests can respond for each granted additional guest slot. First and last names are required when an additional guest is marked attending; they may be left blank for a declining or undecided guest. Older saved guest-name text remains available for host exports.
 
 ## Email
 

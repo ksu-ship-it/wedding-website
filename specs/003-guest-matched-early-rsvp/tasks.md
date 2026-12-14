@@ -90,12 +90,12 @@ description: "Implementation tasks for Guest-Matched Early RSVP"
 
 **Goal**: Only an invitee with a roster grant sees one plus-one slot, and the server rejects unauthorized extra guests even if a request is tampered with.
 
-**Independent Test**: Compare granted and ungranted invitees; verify the granted slot may have an unnamed partner, while an altered submission cannot add a plus-one to an ungranted invitee or add a second guest.
+**Independent Test**: Compare granted and ungranted invitees; verify attending additional guests require first and last names, and an altered submission cannot add ungranted or duplicate slots.
 
 ### Tests for User Story 3
 
-- [X] T025 [P] [US3] Add unit tests for granted, ungranted, unnamed, duplicate, and over-limit plus-one submissions in `tests/unit/plus-one-permissions.test.ts`.
-- [X] T026 [P] [US3] Add component tests proving the `Guest of [Name]` slot appears only for granted invitees and accepts an optional name in `tests/component/guest-rsvp-plus-one.test.tsx`.
+- [X] T025 [P] [US3] Add unit tests for granted, ungranted, named attending, optional non-attending, duplicate, and over-limit additional guest submissions in `tests/unit/plus-one-permissions.test.ts`.
+- [X] T026 [P] [US3] Add component tests proving additional guest slots appear only for granted invitees and require names only when attending in `tests/component/guest-rsvp-plus-one.test.tsx`.
 - [X] T027 [P] [US3] Add Playwright coverage for a granted plus-one and a tampered ungranted request in `tests/e2e/rsvp-plus-one.spec.ts`.
 
 ### Implementation for User Story 3

@@ -28,6 +28,7 @@ export interface Invitee {
   normalizedFirstName: string;
   normalizedLastName: string;
   plusOneAllowed: boolean;
+  additionalGuestCount: number;
 }
 
 export interface InvitationSessionPayload {
@@ -66,12 +67,18 @@ export interface AttendanceResponse {
 export interface PlusOneResponse {
   submissionId: string;
   grantedToInviteeId: string;
+  guestNumber: number;
+  guestFirstName: string | null;
+  guestLastName: string | null;
   guestName: string | null;
   status: AttendanceStatus;
 }
 
 export interface PlusOneSubmission {
   grantedToInviteeId: string;
+  guestNumber: number;
+  guestFirstName: string | null;
+  guestLastName: string | null;
   guestName: string | null;
   status: AttendanceStatus;
 }

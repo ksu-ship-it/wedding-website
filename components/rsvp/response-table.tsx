@@ -6,6 +6,9 @@ interface RsvpResponseRow {
   household: string;
   invitee: string;
   attendance: string | null;
+  plusOneNumber: number | null;
+  plusOneFirstName: string | null;
+  plusOneLastName: string | null;
   plusOneName: string | null;
   plusOneAttendance: string | null;
   contactEmail: string | null;
@@ -66,7 +69,7 @@ export function RsvpResponseTable() {
                 <th className="py-3 pr-4">Household</th>
                 <th className="py-3 pr-4">Invitee</th>
                 <th className="py-3 pr-4">Attendance</th>
-                <th className="py-3 pr-4">Plus-one</th>
+                <th className="py-3 pr-4">Additional guest</th>
                 <th className="py-3 pr-4">Email</th>
                 <th className="py-3 pr-4">Song request</th>
                 <th className="py-3 pr-4">Roster version</th>
@@ -81,7 +84,12 @@ export function RsvpResponseTable() {
                   <td className="py-3 pr-4">{row.attendance ?? "No response"}</td>
                   <td className="py-3 pr-4">
                     {row.plusOneName || row.plusOneAttendance
-                      ? [row.plusOneName ?? "Unnamed guest", row.plusOneAttendance].filter(Boolean).join(" · ")
+                      ? [
+                        row.plusOneFirstName && row.plusOneLastName
+                          ? `${row.plusOneFirstName} ${row.plusOneLastName}`
+                          : row.plusOneName ?? `Guest ${row.plusOneNumber ?? 1}`,
+                        row.plusOneAttendance,
+                      ].filter(Boolean).join(" · ")
                       : "—"}
                   </td>
                   <td className="py-3 pr-4">{row.contactEmail ?? "—"}</td>

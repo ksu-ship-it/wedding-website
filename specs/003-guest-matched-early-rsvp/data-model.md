@@ -36,7 +36,8 @@ A person included on the published invitation roster.
 - `household_id`: assigned party
 - `first_name`, `last_name`: display names
 - `normalized_first_name`, `normalized_last_name`: trimmed, case-folded lookup values
-- `plus_one_allowed`: whether this invitee has one additional guest slot
+- `plus_one_allowed`: whether this invitee has any additional guest slots
+- `additional_guest_count`: number of additional guests allowed (0-7)
 
 Within a published version, the normalized first/last pair must be unique. The host resolves collisions before publication. Names are not returned in public page data.
 
@@ -84,24 +85,26 @@ One person's answer within a party submission.
 
 A submission has exactly one response per invitee in its household.
 
-### Plus-One Response
+### Additional Guest Response
 
-An optional response for the single extra guest slot attached to a granted invitee.
+An optional response for one extra guest slot attached to a granted invitee.
 
 - `submission_id`: containing party response
 - `granted_to_invitee_id`: invitee who owns the allowance
-- `guest_name`: nullable; label defaults to "Guest of [Name]"
+- `guest_number`: one-based slot number within that invitee's allowance
+- `guest_first_name`, `guest_last_name`: required for attending guests; nullable for non-attending and legacy responses
+- `guest_name`: legacy text retained for compatibility
 - `status`: `attending`, `declining`, or `undecided`
 
-At most one plus-one response may exist per granted invitee per submission. It is valid only when that invitee's `plus_one_allowed` is true. There is no plus-one entity or control for other invitees.
+At most `additional_guest_count` responses may exist per granted invitee per submission. Each slot number must be unique and within the invitee's allowance. Earlier rosters default existing boolean grants to one guest.
 
 ## Relationships
 
 - Guest-List Version 1-to-many Households and Invitees.
 - Household 1-to-many Invitees.
-- Invitee 1-to-0/1 Plus-One grant.
+- Invitee 1-to-7 Additional Guest slots.
 - Household 1-to-0/1 current RSVP Submission per event.
-- RSVP Submission 1-to-many Attendance Responses and 0-to-many Plus-One Responses.
+- RSVP Submission 1-to-many Attendance Responses and 0-to-many Additional Guest Responses.
 - Invitation Session is scoped to exactly one matched invitee, household, and roster version.
 
 ## Validation and Integrity Rules
@@ -112,7 +115,7 @@ At most one plus-one response may exist per granted invitee per submission. It i
 - Matching requires both names and exact equality after trimming outer whitespace and case-folding. No partial, fuzzy, or suggested matches.
 - One response per roster invitee is required for a complete submission; each status is from the enumerated set.
 - All submitted invitee IDs must belong to the authorized household and current roster version.
-- Plus-one data is accepted only for a granted invitee, with no more than one slot, and never changes the roster's plus-one permission.
+- Additional-guest data is accepted only for a granted invitee and within that invitee's rostered guest count.
 - Email is nullable. When present, it must pass email format validation; it is not an identity key.
 - Household response writes succeed or fail as one logical transaction. Confirmation is returned only after durable save.
 - Guest endpoints cannot read or mutate roster records directly; host management requires host authorization.

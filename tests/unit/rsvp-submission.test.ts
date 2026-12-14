@@ -21,6 +21,7 @@ const household: Invitee[] = [
     normalizedFirstName: "alicia",
     normalizedLastName: "anderson",
     plusOneAllowed: true,
+    additionalGuestCount: 1,
   },
   {
     id: "a2",
@@ -31,6 +32,7 @@ const household: Invitee[] = [
     normalizedFirstName: "brandon",
     normalizedLastName: "anderson",
     plusOneAllowed: false,
+    additionalGuestCount: 0,
   },
 ];
 
@@ -53,7 +55,7 @@ function createRepository() {
       contactEmail: string | null;
       songRequest: string | null;
       responses: Record<string, AttendanceStatus>;
-      plusOnes: { grantedToInviteeId: string; guestName: string | null; status: AttendanceStatus }[];
+      plusOnes: { grantedToInviteeId: string; guestNumber: number; guestFirstName: string | null; guestLastName: string | null; guestName: string | null; status: AttendanceStatus }[];
     }) => {
       const key = `${input.householdId}:${input.versionId}`;
       const previous = saved.get(key);

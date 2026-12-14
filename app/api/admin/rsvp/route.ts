@@ -37,7 +37,7 @@ function jsonError(message: string, status: number) {
   });
 }
 
-function csvCell(value: string | null | undefined): string {
+function csvCell(value: string | number | null | undefined): string {
   return `"${String(value ?? "").replaceAll('"', '""')}"`;
 }
 
@@ -46,6 +46,9 @@ function makeCsv(rows: Awaited<ReturnType<typeof getHostRsvpResponses>>): string
     "household",
     "invitee",
     "attendance",
+    "plus_one_number",
+    "plus_one_first_name",
+    "plus_one_last_name",
     "plus_one_name",
     "plus_one_attendance",
     "contact_email",
@@ -60,6 +63,9 @@ function makeCsv(rows: Awaited<ReturnType<typeof getHostRsvpResponses>>): string
       row.household,
       row.invitee,
       row.attendance,
+      row.plusOneNumber,
+      row.plusOneFirstName,
+      row.plusOneLastName,
       row.plusOneName,
       row.plusOneAttendance,
       row.contactEmail,
@@ -213,6 +219,7 @@ export async function POST(request: Request) {
             inviteeId: row.inviteeId,
             firstName: row.firstName,
             lastName: row.lastName,
+            additionalGuestCount: row.additionalGuestCount,
           })),
           issues: parsed.issues,
         },

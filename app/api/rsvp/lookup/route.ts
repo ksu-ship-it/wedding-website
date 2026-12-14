@@ -69,6 +69,7 @@ export async function POST(request: Request) {
             firstName: member.firstName,
             lastName: member.lastName,
             plusOneAllowed: member.plusOneAllowed,
+            additionalGuestCount: member.additionalGuestCount,
           })),
         },
         responses: currentSubmission?.responses ?? null,

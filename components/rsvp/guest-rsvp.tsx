@@ -9,6 +9,7 @@ interface HouseholdMember {
   firstName: string;
   lastName: string;
   plusOneAllowed: boolean;
+  additionalGuestCount?: number;
 }
 
 interface HouseholdResult {
@@ -25,14 +26,25 @@ interface HouseholdConfirmation {
   responses: Record<string, AttendanceStatus>;
   plusOnes: Array<{
     grantedToInviteeId: string;
+    guestNumber: number;
+    guestFirstName: string | null;
+    guestLastName: string | null;
     guestName: string | null;
     status: AttendanceStatus;
   }>;
 }
 
 interface PlusOneFormResponse {
-  guestName: string;
+  grantedToInviteeId: string;
+  guestNumber: number;
+  guestFirstName: string;
+  guestLastName: string;
+  legacyGuestName: string | null;
   status: AttendanceStatus;
+}
+
+function getAdditionalGuestCount(member: HouseholdMember): number {
+  return member.additionalGuestCount ?? Number(member.plusOneAllowed);
 }
 
 export function GuestRsvpLookup() {
@@ -43,7 +55,7 @@ export function GuestRsvpLookup() {
   const [error, setError] = useState<string | null>(null);
   const [household, setHousehold] = useState<HouseholdResult | null>(null);
   const [responses, setResponses] = useState<Record<string, AttendanceStatus>>({});
-  const [plusOnes, setPlusOnes] = useState<Record<string, PlusOneFormResponse>>({});
+  const [plusOnes, setPlusOnes] = useState<PlusOneFormResponse[]>([]);
   const [contactEmail, setContactEmail] = useState("");
   const [songRequest, setSongRequest] = useState("");
   const [confirmation, setConfirmation] = useState<HouseholdConfirmation | null>(null);
@@ -82,12 +94,14 @@ export function GuestRsvpLookup() {
       setContactEmail(payload.contactEmail ?? "");
       setSongRequest(payload.songRequest ?? "");
       setPlusOnes(
-        Object.fromEntries(
-          (payload.plusOnes ?? []).map((plusOne) => [
-            plusOne.grantedToInviteeId,
-            { guestName: plusOne.guestName ?? "", status: plusOne.status },
-          ]),
-        ),
+        (payload.plusOnes ?? []).map((plusOne) => ({
+          grantedToInviteeId: plusOne.grantedToInviteeId,
+          guestNumber: plusOne.guestNumber ?? 1,
+          guestFirstName: plusOne.guestFirstName ?? "",
+          guestLastName: plusOne.guestLastName ?? "",
+          legacyGuestName: plusOne.guestName,
+          status: plusOne.status,
+        })),
       );
   setConfirmation(null);
     } catch {
@@ -121,9 +135,11 @@ export function GuestRsvpLookup() {
           contactEmail: normalizedEmail,
           songRequest: songRequest.trim() || null,
           responses,
-          plusOnes: Object.entries(plusOnes).map(([grantedToInviteeId, plusOne]) => ({
-            grantedToInviteeId,
-            guestName: plusOne.guestName.trim() || null,
+          plusOnes: plusOnes.map((plusOne) => ({
+            grantedToInviteeId: plusOne.grantedToInviteeId,
+            guestNumber: plusOne.guestNumber,
+            guestFirstName: plusOne.guestFirstName.trim() || null,
+            guestLastName: plusOne.guestLastName.trim() || null,
             status: plusOne.status,
           })),
         }),
@@ -142,12 +158,14 @@ export function GuestRsvpLookup() {
       setSongRequest(payload.confirmation.songRequest ?? "");
       setResponses(payload.confirmation.responses);
       setPlusOnes(
-        Object.fromEntries(
-          payload.confirmation.plusOnes.map((plusOne) => [
-            plusOne.grantedToInviteeId,
-            { guestName: plusOne.guestName ?? "", status: plusOne.status },
-          ]),
-        ),
+        payload.confirmation.plusOnes.map((plusOne) => ({
+          grantedToInviteeId: plusOne.grantedToInviteeId,
+          guestNumber: plusOne.guestNumber ?? 1,
+          guestFirstName: plusOne.guestFirstName ?? "",
+          guestLastName: plusOne.guestLastName ?? "",
+          legacyGuestName: plusOne.guestName,
+          status: plusOne.status,
+        })),
       );
     } catch {
       setError("Your response could not be saved. Please try again.");
@@ -158,7 +176,10 @@ export function GuestRsvpLookup() {
 
   const completeResponse = household !== null &&
     household.members.every((member) => responses[member.id]) &&
-    Object.values(plusOnes).every((plusOne) => plusOne.status);
+    plusOnes.every((plusOne) =>
+      plusOne.status !== "attending" ||
+      (plusOne.guestFirstName.trim() && plusOne.guestLastName.trim()),
+    );
   const statusLabels: Record<AttendanceStatus, string> = {
     attending: "Attending",
     declining: "Declining",
@@ -240,9 +261,14 @@ export function GuestRsvpLookup() {
                   if (!invitee) return null;
 
                   return (
-                    <li key={plusOne.grantedToInviteeId} className="text-sm text-deep-blue">
-                      Guest of {invitee.firstName} {invitee.lastName}
-                      {plusOne.guestName ? ` (${plusOne.guestName})` : ""}: {statusLabels[plusOne.status]}
+                    <li
+                      key={`${plusOne.grantedToInviteeId}-${plusOne.guestNumber}`}
+                      className="text-sm text-deep-blue"
+                    >
+                      {plusOne.guestFirstName && plusOne.guestLastName
+                        ? `${plusOne.guestFirstName} ${plusOne.guestLastName}`
+                        : plusOne.guestName ?? `Guest ${plusOne.guestNumber} of ${invitee.firstName} ${invitee.lastName}`}
+                      : {statusLabels[plusOne.status]}
                     </li>
                   );
                 })}
@@ -291,78 +317,131 @@ export function GuestRsvpLookup() {
                 );
               })}
 
-              {household.members.filter((member) => member.plusOneAllowed).map((member) => {
+              {household.members.filter((member) => getAdditionalGuestCount(member) > 0).map((member) => {
                 const fullName = `${member.firstName} ${member.lastName}`;
-                const guest = plusOnes[member.id];
-                const guestLabel = `Guest of ${fullName}`;
+                const guestNumbers = Array.from(
+                  { length: getAdditionalGuestCount(member) },
+                  (_, index) => index + 1,
+                );
                 const options: AttendanceStatus[] = ["attending", "declining", "undecided"];
 
                 return (
                   <fieldset key={`plus-one-${member.id}`} className="border-t border-dusty-blue/30 pt-4">
-                    <legend className="font-medium text-deep-blue">{guestLabel}</legend>
-                    <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-sm text-deep-blue">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(guest)}
-                        aria-label={`Bring a guest for ${fullName}`}
-                        onChange={(event) => {
-                          setPlusOnes((current) => {
-                            if (!event.target.checked) {
-                              const next = { ...current };
-                              delete next[member.id];
-                              return next;
-                            }
-                            return { ...current, [member.id]: { guestName: "", status: "attending" } };
-                          });
-                        }}
-                        className="accent-coral"
-                      />
-                      Bring a guest for {fullName}
-                    </label>
+                    <legend className="font-medium text-deep-blue">Additional guests for {fullName}</legend>
+                    <div className="mt-2 space-y-4">
+                      {guestNumbers.map((guestNumber) => {
+                        const guest = plusOnes.find((entry) =>
+                          entry.grantedToInviteeId === member.id &&
+                          entry.guestNumber === guestNumber,
+                        );
+                        const guestLabel = `Guest ${guestNumber} of ${fullName}`;
 
-                    {guest ? (
-                      <div className="mt-3 space-y-3">
-                        <label className="block text-sm font-medium text-deep-blue">
-                          {guestLabel} name (optional)
-                          <input
-                            type="text"
-                            value={guest.guestName}
-                            onChange={(event) => setPlusOnes((current) => ({
-                              ...current,
-                              [member.id]: { ...guest, guestName: event.target.value },
-                            }))}
-                            maxLength={80}
-                            className="mt-2 min-h-11 w-full rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-base text-deep-blue outline-none focus:border-coral"
-                          />
-                        </label>
-                        <fieldset className="border-t border-dusty-blue/20 pt-3">
-                          <legend className="text-sm font-medium text-deep-blue">Attendance for {guestLabel}</legend>
-                          <div className="mt-2 flex flex-wrap justify-center gap-2">
-                            {options.map((status) => (
-                              <label
-                                key={status}
-                                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-sm text-deep-blue has-[:checked]:border-coral has-[:checked]:bg-coral/10"
-                              >
-                                <input
-                                  type="radio"
-                                  name={`plus-one-attendance-${member.id}`}
-                                  value={status}
-                                  aria-label={`${guestLabel}: ${statusLabels[status]}`}
-                                  required
-                                  checked={guest.status === status}
-                                  onChange={() => setPlusOnes((current) => ({
-                                    ...current,
-                                    [member.id]: { ...guest, status },
-                                  }))}
-                                  className="accent-coral"
-                                />
-                                {statusLabels[status]}
-                              </label>
-                            ))}
+                        return (
+                          <div key={guestNumber} className="border-t border-dusty-blue/20 pt-3">
+                            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-sm text-deep-blue">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(guest)}
+                                aria-label={`Bring guest ${guestNumber} for ${fullName}`}
+                                onChange={(event) => {
+                                  setPlusOnes((current) => {
+                                    if (!event.target.checked) {
+                                      return current.filter((entry) =>
+                                        entry.grantedToInviteeId !== member.id ||
+                                        entry.guestNumber !== guestNumber,
+                                      );
+                                    }
+                                    return [
+                                      ...current,
+                                      {
+                                        grantedToInviteeId: member.id,
+                                        guestNumber,
+                                        guestFirstName: "",
+                                        guestLastName: "",
+                                        legacyGuestName: null,
+                                        status: "attending",
+                                      },
+                                    ];
+                                  });
+                                }}
+                                className="accent-coral"
+                              />
+                              Bring guest {guestNumber} for {fullName}
+                            </label>
+
+                            {guest ? (
+                              <div className="mt-3 space-y-3">
+                                {guest.legacyGuestName && !guest.guestFirstName && !guest.guestLastName ? (
+                                  <p className="text-sm text-deep-blue/70">
+                                    Previously saved guest name: {guest.legacyGuestName}. Enter a first and last name to confirm attendance.
+                                  </p>
+                                ) : null}
+                                <label className="block text-sm font-medium text-deep-blue">
+                                  {guestLabel} first name
+                                  <input
+                                    type="text"
+                                    required={guest.status === "attending"}
+                                    value={guest.guestFirstName}
+                                    onChange={(event) => setPlusOnes((current) => current.map((entry) =>
+                                      entry.grantedToInviteeId === member.id &&
+                                      entry.guestNumber === guestNumber
+                                        ? { ...entry, guestFirstName: event.target.value }
+                                        : entry,
+                                    ))}
+                                    maxLength={80}
+                                    className="mt-2 min-h-11 w-full rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-base text-deep-blue outline-none focus:border-coral"
+                                  />
+                                </label>
+                                <label className="block text-sm font-medium text-deep-blue">
+                                  {guestLabel} last name
+                                  <input
+                                    type="text"
+                                    required={guest.status === "attending"}
+                                    value={guest.guestLastName}
+                                    onChange={(event) => setPlusOnes((current) => current.map((entry) =>
+                                      entry.grantedToInviteeId === member.id &&
+                                      entry.guestNumber === guestNumber
+                                        ? { ...entry, guestLastName: event.target.value }
+                                        : entry,
+                                    ))}
+                                    maxLength={80}
+                                    className="mt-2 min-h-11 w-full rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-base text-deep-blue outline-none focus:border-coral"
+                                  />
+                                </label>
+                                <fieldset className="border-t border-dusty-blue/20 pt-3">
+                                  <legend className="text-sm font-medium text-deep-blue">Attendance for {guestLabel}</legend>
+                                  <div className="mt-2 flex flex-wrap justify-center gap-2">
+                                    {options.map((status) => (
+                                      <label
+                                        key={status}
+                                        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-dusty-blue/40 bg-white px-3 py-2 text-sm text-deep-blue has-[:checked]:border-coral has-[:checked]:bg-coral/10"
+                                      >
+                                        <input
+                                          type="radio"
+                                          name={`plus-one-attendance-${member.id}-${guestNumber}`}
+                                          value={status}
+                                          aria-label={`${guestLabel}: ${statusLabels[status]}`}
+                                          required
+                                          checked={guest.status === status}
+                                          onChange={() => setPlusOnes((current) => current.map((entry) =>
+                                            entry.grantedToInviteeId === member.id &&
+                                            entry.guestNumber === guestNumber
+                                              ? { ...entry, status }
+                                              : entry,
+                                          ))}
+                                          className="accent-coral"
+                                        />
+                                        {statusLabels[status]}
+                                      </label>
+                                    ))}
+                                  </div>
+                                </fieldset>
+                              </div>
+                            ) : null}
                           </div>
-                        </fieldset>
-                      </div>
-                    ) : null}
+                        );
+                      })}
+                    </div>
                   </fieldset>
                 );
               })}

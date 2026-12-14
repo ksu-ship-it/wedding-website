@@ -28,6 +28,9 @@ export interface HostRsvpResponseRow {
   household: string;
   invitee: string;
   attendance: AttendanceStatus | null;
+  plusOneNumber: number | null;
+  plusOneFirstName: string | null;
+  plusOneLastName: string | null;
   plusOneName: string | null;
   plusOneAttendance: AttendanceStatus | null;
   contactEmail: string | null;
@@ -76,7 +79,8 @@ export async function lookupGuestHousehold(firstName: string, lastName: string) 
       invitee.version_id AS "versionId",
       invitee.first_name AS "firstName",
       invitee.last_name AS "lastName",
-      invitee.plus_one_allowed AS "plusOneAllowed"
+      invitee.plus_one_allowed AS "plusOneAllowed",
+      invitee.additional_guest_count AS "additionalGuestCount"
     FROM invitees AS invitee
     INNER JOIN active_version AS version ON version.id = invitee.version_id
     ORDER BY invitee.first_name, invitee.last_name
@@ -107,6 +111,7 @@ export async function findHouseholdInvitees(
         normalizedFirstName: guest.firstName.trim().toLocaleLowerCase("en-US"),
         normalizedLastName: guest.lastName.trim().toLocaleLowerCase("en-US"),
         plusOneAllowed: guest.plusOneAllowed,
+        additionalGuestCount: guest.additionalGuestCount ?? Number(guest.plusOneAllowed),
       }));
   }
 
@@ -119,7 +124,8 @@ export async function findHouseholdInvitees(
       invitee.last_name AS "lastName",
       invitee.normalized_first_name AS "normalizedFirstName",
       invitee.normalized_last_name AS "normalizedLastName",
-      invitee.plus_one_allowed AS "plusOneAllowed"
+      invitee.plus_one_allowed AS "plusOneAllowed",
+      invitee.additional_guest_count AS "additionalGuestCount"
     FROM invitees AS invitee
     INNER JOIN guest_list_versions AS version
       ON version.id = invitee.version_id
@@ -172,11 +178,33 @@ export async function getHouseholdSubmission(
         (
           SELECT jsonb_agg(jsonb_build_object(
             'grantedToInviteeId', guest.granted_to_invitee_id,
+            'guestNumber', guest.guest_number,
+            'guestFirstName', guest.guest_first_name,
+            'guestLastName', guest.guest_last_name,
             'guestName', guest.guest_name,
             'status', guest.status
-          ))
-          FROM plus_one_responses AS guest
-          WHERE guest.submission_id = submission.id
+          ) ORDER BY guest.guest_number)
+          FROM (
+            SELECT
+              granted_to_invitee_id,
+              1 AS guest_number,
+              guest_first_name,
+              guest_last_name,
+              guest_name,
+              status
+            FROM plus_one_responses
+            WHERE submission_id = submission.id
+            UNION ALL
+            SELECT
+              granted_to_invitee_id,
+              guest_number,
+              guest_first_name,
+              guest_last_name,
+              guest_name,
+              status
+            FROM additional_guest_responses
+            WHERE submission_id = submission.id
+          ) AS guest
         ),
         '[]'::jsonb
       ) AS "plusOnes"
@@ -250,10 +278,20 @@ export async function saveHouseholdSubmission(
     submitted_plus_ones AS (
       SELECT
         guest."grantedToInviteeId" AS granted_to_invitee_id,
+        guest."guestNumber" AS guest_number,
+        guest."guestFirstName" AS guest_first_name,
+        guest."guestLastName" AS guest_last_name,
         guest."guestName" AS guest_name,
         guest.status
       FROM jsonb_to_recordset(${plusOneRows}::jsonb)
-        AS guest("grantedToInviteeId" text, "guestName" text, status text)
+        AS guest(
+          "grantedToInviteeId" text,
+          "guestNumber" integer,
+          "guestFirstName" text,
+          "guestLastName" text,
+          "guestName" text,
+          status text
+        )
     ),
     complete_party AS (
       SELECT 1
@@ -284,11 +322,19 @@ export async function saveHouseholdSubmission(
           WHERE granted.id IS NULL
             OR granted.household_id <> ${input.householdId}
             OR granted.version_id <> ${input.versionId}
-            OR granted.plus_one_allowed = FALSE
+            OR guest.guest_number < 1
+            OR guest.guest_number > granted.additional_guest_count
             OR guest.status NOT IN ('attending', 'declining', 'undecided')
+            OR (
+              guest.status = 'attending'
+              AND (
+                NULLIF(BTRIM(guest.guest_first_name), '') IS NULL
+                OR NULLIF(BTRIM(guest.guest_last_name), '') IS NULL
+              )
+            )
         )
         AND (SELECT COUNT(*) FROM submitted_plus_ones)
-          = (SELECT COUNT(DISTINCT granted_to_invitee_id) FROM submitted_plus_ones)
+          = (SELECT COUNT(DISTINCT (granted_to_invitee_id, guest_number)) FROM submitted_plus_ones)
     ),
     saved_submission AS (
       INSERT INTO rsvp_submissions (
@@ -329,29 +375,85 @@ export async function saveHouseholdSubmission(
           SELECT 1
           FROM submitted_plus_ones AS submitted
           WHERE submitted.granted_to_invitee_id = existing.granted_to_invitee_id
+            AND submitted.guest_number = 1
         )
       RETURNING existing.granted_to_invitee_id
+    ),
+    removed_additional_guests AS (
+      DELETE FROM additional_guest_responses AS existing
+      USING saved_submission
+      WHERE existing.submission_id = saved_submission.id
+        AND NOT EXISTS (
+          SELECT 1
+          FROM submitted_plus_ones AS submitted
+          WHERE submitted.granted_to_invitee_id = existing.granted_to_invitee_id
+            AND submitted.guest_number = existing.guest_number
+        )
+      RETURNING existing.granted_to_invitee_id, existing.guest_number
     ),
     saved_plus_ones AS (
       INSERT INTO plus_one_responses (
         submission_id,
         granted_to_invitee_id,
+        guest_first_name,
+        guest_last_name,
         guest_name,
         status
       )
       SELECT
         saved_submission.id,
         submitted_plus_ones.granted_to_invitee_id,
+        submitted_plus_ones.guest_first_name,
+        submitted_plus_ones.guest_last_name,
         submitted_plus_ones.guest_name,
         submitted_plus_ones.status
       FROM saved_submission
       CROSS JOIN submitted_plus_ones
       CROSS JOIN (SELECT COUNT(*) FROM removed_plus_ones) AS cleanup
+      WHERE submitted_plus_ones.guest_number = 1
       ON CONFLICT (submission_id, granted_to_invitee_id) DO UPDATE SET
+        guest_first_name = EXCLUDED.guest_first_name,
+        guest_last_name = EXCLUDED.guest_last_name,
         guest_name = EXCLUDED.guest_name,
         status = EXCLUDED.status
       RETURNING granted_to_invitee_id AS "grantedToInviteeId",
+        guest_first_name AS "guestFirstName",
+        guest_last_name AS "guestLastName",
         guest_name AS "guestName", status
+    ),
+    saved_additional_guests AS (
+      INSERT INTO additional_guest_responses (
+        submission_id,
+        granted_to_invitee_id,
+        guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      )
+      SELECT
+        saved_submission.id,
+        submitted_plus_ones.granted_to_invitee_id,
+        submitted_plus_ones.guest_number,
+        submitted_plus_ones.guest_first_name,
+        submitted_plus_ones.guest_last_name,
+        submitted_plus_ones.guest_name,
+        submitted_plus_ones.status
+      FROM saved_submission
+      CROSS JOIN submitted_plus_ones
+      CROSS JOIN (SELECT COUNT(*) FROM removed_additional_guests) AS cleanup
+      WHERE submitted_plus_ones.guest_number > 1
+      ON CONFLICT (submission_id, granted_to_invitee_id, guest_number) DO UPDATE SET
+        guest_first_name = EXCLUDED.guest_first_name,
+        guest_last_name = EXCLUDED.guest_last_name,
+        guest_name = EXCLUDED.guest_name,
+        status = EXCLUDED.status
+      RETURNING granted_to_invitee_id AS "grantedToInviteeId",
+        guest_number AS "guestNumber",
+        guest_first_name AS "guestFirstName",
+        guest_last_name AS "guestLastName",
+        guest_name AS "guestName",
+        status
     )
     SELECT
       saved_submission.id,
@@ -364,11 +466,35 @@ export async function saveHouseholdSubmission(
       saved_submission.updated_at AS "updatedAt",
       (SELECT jsonb_object_agg(invitee_id, status) FROM saved_attendance) AS responses,
       COALESCE(
-        (SELECT jsonb_agg(jsonb_build_object(
-          'grantedToInviteeId', "grantedToInviteeId",
-          'guestName', "guestName",
-          'status', status
-        )) FROM saved_plus_ones),
+        (
+          SELECT jsonb_agg(jsonb_build_object(
+            'grantedToInviteeId', guest."grantedToInviteeId",
+            'guestNumber', guest."guestNumber",
+            'guestFirstName', guest."guestFirstName",
+            'guestLastName', guest."guestLastName",
+            'guestName', guest."guestName",
+            'status', guest.status
+          ))
+          FROM (
+            SELECT
+              "grantedToInviteeId",
+              1 AS "guestNumber",
+              "guestFirstName",
+              "guestLastName",
+              "guestName",
+              status
+            FROM saved_plus_ones
+            UNION ALL
+            SELECT
+              "grantedToInviteeId",
+              "guestNumber",
+              "guestFirstName",
+              "guestLastName",
+              "guestName",
+              status
+            FROM saved_additional_guests
+          ) AS guest
+        ),
         '[]'::jsonb
       ) AS "plusOnes"
     FROM saved_submission
@@ -395,6 +521,7 @@ export async function createDraftGuestList(
     normalizedFirstName: normalizeGuestName(row.firstName),
     normalizedLastName: normalizeGuestName(row.lastName),
     plusOneAllowed: row.plusOneAllowed,
+    additionalGuestCount: row.additionalGuestCount,
     householdLabel: row.householdLabel,
   })));
   const validationSummary = JSON.stringify({
@@ -422,6 +549,7 @@ export async function createDraftGuestList(
         "normalizedFirstName" text,
         "normalizedLastName" text,
         "plusOneAllowed" boolean,
+        "additionalGuestCount" integer,
         "householdLabel" text
       )
     ),
@@ -444,7 +572,8 @@ export async function createDraftGuestList(
         last_name,
         normalized_first_name,
         normalized_last_name,
-        plus_one_allowed
+        plus_one_allowed,
+        additional_guest_count
       )
       SELECT
         draft_version.id::text || ':' || source_row."inviteeId",
@@ -454,7 +583,8 @@ export async function createDraftGuestList(
         source_row."lastName",
         source_row."normalizedFirstName",
         source_row."normalizedLastName",
-        source_row."plusOneAllowed"
+        source_row."plusOneAllowed",
+        source_row."additionalGuestCount"
       FROM draft_version
       CROSS JOIN jsonb_to_recordset(${rosterRows}::jsonb) AS source_row(
         "inviteeId" text,
@@ -464,6 +594,7 @@ export async function createDraftGuestList(
         "normalizedFirstName" text,
         "normalizedLastName" text,
         "plusOneAllowed" boolean,
+        "additionalGuestCount" integer,
         "householdLabel" text
       )
       INNER JOIN inserted_households
@@ -513,6 +644,27 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
       INNER JOIN households AS new_household
         ON new_household.external_id = old_household.external_id
         AND new_household.version_id = candidate.id
+    ),
+    source_additional_guests AS (
+      SELECT
+        submission_id,
+        granted_to_invitee_id,
+        1 AS guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      FROM plus_one_responses
+      UNION ALL
+      SELECT
+        submission_id,
+        granted_to_invitee_id,
+        guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      FROM additional_guest_responses
     ),
     copied_submissions AS (
       INSERT INTO rsvp_submissions (
@@ -583,12 +735,16 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
       INSERT INTO plus_one_responses (
         submission_id,
         granted_to_invitee_id,
+        guest_first_name,
+        guest_last_name,
         guest_name,
         status
       )
       SELECT
         copied.id,
         new_invitee.id,
+        plus_one.guest_first_name,
+        plus_one.guest_last_name,
         plus_one.guest_name,
         plus_one.status
       FROM copied_submissions AS copied
@@ -597,16 +753,56 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
         AND new_household.version_id = copied.version_id
       INNER JOIN source_submissions AS source
         ON source.external_id = new_household.external_id
-      INNER JOIN plus_one_responses AS plus_one
+      INNER JOIN source_additional_guests AS plus_one
         ON plus_one.submission_id = source.id
       INNER JOIN invitees AS old_invitee
         ON old_invitee.id = plus_one.granted_to_invitee_id
       INNER JOIN invitees AS new_invitee
         ON new_invitee.household_id = copied.household_id
         AND new_invitee.version_id = copied.version_id
-        AND new_invitee.plus_one_allowed
+        AND new_invitee.additional_guest_count >= plus_one.guest_number
+        AND plus_one.guest_number = 1
         AND substring(new_invitee.id FROM position(':' IN new_invitee.id) + 1)
           = substring(old_invitee.id FROM position(':' IN old_invitee.id) + 1)
+      ON CONFLICT (submission_id, granted_to_invitee_id) DO NOTHING
+      RETURNING submission_id
+    ),
+    copied_additional_guests AS (
+      INSERT INTO additional_guest_responses (
+        submission_id,
+        granted_to_invitee_id,
+        guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      )
+      SELECT
+        copied.id,
+        new_invitee.id,
+        plus_one.guest_number,
+        plus_one.guest_first_name,
+        plus_one.guest_last_name,
+        plus_one.guest_name,
+        plus_one.status
+      FROM copied_submissions AS copied
+      INNER JOIN households AS new_household
+        ON new_household.id = copied.household_id
+        AND new_household.version_id = copied.version_id
+      INNER JOIN source_submissions AS source
+        ON source.external_id = new_household.external_id
+      INNER JOIN source_additional_guests AS plus_one
+        ON plus_one.submission_id = source.id
+        AND plus_one.guest_number > 1
+      INNER JOIN invitees AS old_invitee
+        ON old_invitee.id = plus_one.granted_to_invitee_id
+      INNER JOIN invitees AS new_invitee
+        ON new_invitee.household_id = copied.household_id
+        AND new_invitee.version_id = copied.version_id
+        AND new_invitee.additional_guest_count >= plus_one.guest_number
+        AND substring(new_invitee.id FROM position(':' IN new_invitee.id) + 1)
+          = substring(old_invitee.id FROM position(':' IN old_invitee.id) + 1)
+      ON CONFLICT (submission_id, granted_to_invitee_id, guest_number) DO NOTHING
       RETURNING submission_id
     ),
     updated_versions AS (
@@ -624,6 +820,7 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
         AND (SELECT COUNT(*) FROM copied_submissions) >= 0
         AND (SELECT COUNT(*) FROM copied_attendance) >= 0
         AND (SELECT COUNT(*) FROM copied_plus_ones) >= 0
+        AND (SELECT COUNT(*) FROM copied_additional_guests) >= 0
       RETURNING version.id, version.status
     )
     SELECT id
@@ -638,10 +835,34 @@ export async function publishGuestList(versionId: string): Promise<boolean> {
 export async function getHostRsvpResponses(): Promise<HostRsvpResponseRow[]> {
   const database = requireDatabaseClient();
   const rows = await database`
+    WITH all_plus_one_responses AS (
+      SELECT
+        submission_id,
+        granted_to_invitee_id,
+        1 AS guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      FROM plus_one_responses
+      UNION ALL
+      SELECT
+        submission_id,
+        granted_to_invitee_id,
+        guest_number,
+        guest_first_name,
+        guest_last_name,
+        guest_name,
+        status
+      FROM additional_guest_responses
+    )
     SELECT
       COALESCE(household.label, household.external_id) AS household,
       invitee.first_name || ' ' || invitee.last_name AS invitee,
       attendance.status AS attendance,
+      plus_one.guest_number AS "plusOneNumber",
+      plus_one.guest_first_name AS "plusOneFirstName",
+      plus_one.guest_last_name AS "plusOneLastName",
       plus_one.guest_name AS "plusOneName",
       plus_one.status AS "plusOneAttendance",
       submission.contact_email AS "contactEmail",
@@ -660,7 +881,7 @@ export async function getHostRsvpResponses(): Promise<HostRsvpResponseRow[]> {
     LEFT JOIN attendance_responses AS attendance
       ON attendance.submission_id = submission.id
       AND attendance.invitee_id = invitee.id
-    LEFT JOIN plus_one_responses AS plus_one
+    LEFT JOIN all_plus_one_responses AS plus_one
       ON plus_one.submission_id = submission.id
       AND plus_one.granted_to_invitee_id = invitee.id
     ORDER BY version.created_at DESC, household.label, invitee.first_name, invitee.last_name

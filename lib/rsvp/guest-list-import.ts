@@ -1,6 +1,6 @@
 import { parse } from "csv-parse/sync";
 
-import { normalizeGuestName } from "./validation";
+import { MAX_ADDITIONAL_GUESTS, normalizeGuestName } from "./validation";
 
 const REQUIRED_COLUMNS = [
   "invitee_id",
@@ -9,7 +9,7 @@ const REQUIRED_COLUMNS = [
   "last_name",
   "plus_one_allowed",
 ] as const;
-const ALLOWED_COLUMNS = [...REQUIRED_COLUMNS, "household_label"];
+const ALLOWED_COLUMNS = [...REQUIRED_COLUMNS, "household_label", "additional_guest_count"];
 
 export interface GuestListImportRow {
   inviteeId: string;
@@ -17,6 +17,7 @@ export interface GuestListImportRow {
   firstName: string;
   lastName: string;
   plusOneAllowed: boolean;
+  additionalGuestCount: number;
   householdLabel: string | null;
 }
 
@@ -40,6 +41,7 @@ interface CsvGuestRow {
   first_name?: string;
   last_name?: string;
   plus_one_allowed?: string;
+  additional_guest_count?: string;
   household_label?: string;
 }
 
@@ -119,6 +121,10 @@ export function parseGuestListCsv(csv: string): GuestListImportPreview {
     const firstName = record.first_name?.trim() ?? "";
     const lastName = record.last_name?.trim() ?? "";
     const booleanValue = record.plus_one_allowed?.trim().toLocaleLowerCase("en-US") ?? "";
+    const additionalGuestCountValue = record.additional_guest_count?.trim() ?? "";
+    const additionalGuestCount = additionalGuestCountValue
+      ? Number(additionalGuestCountValue)
+      : booleanValue === "true" ? 1 : 0;
     const householdLabel = record.household_label?.trim() || null;
 
     if (!inviteeId) addIssue({ rowNumber, field: "invitee_id", message: "Invitee ID is required." });
@@ -130,6 +136,23 @@ export function parseGuestListCsv(csv: string): GuestListImportPreview {
 
     if (booleanValue !== "true" && booleanValue !== "false") {
       addIssue({ rowNumber, field: "plus_one_allowed", message: "Plus-one permission must be true or false." });
+    }
+    if (
+      !Number.isInteger(additionalGuestCount) ||
+      additionalGuestCount < 0 ||
+      additionalGuestCount > MAX_ADDITIONAL_GUESTS
+    ) {
+      addIssue({
+        rowNumber,
+        field: "additional_guest_count",
+        message: `Additional guest count must be a whole number from 0 to ${MAX_ADDITIONAL_GUESTS}.`,
+      });
+    } else if (additionalGuestCountValue && (additionalGuestCount > 0) !== (booleanValue === "true")) {
+      addIssue({
+        rowNumber,
+        field: "plus_one_allowed",
+        message: "Plus-one permission must match the additional guest count.",
+      });
     }
 
     if (inviteeId) {
@@ -171,7 +194,8 @@ export function parseGuestListCsv(csv: string): GuestListImportPreview {
           householdId,
           firstName,
           lastName,
-          plusOneAllowed: booleanValue === "true",
+          plusOneAllowed: additionalGuestCount > 0,
+          additionalGuestCount,
           householdLabel,
         },
       });
